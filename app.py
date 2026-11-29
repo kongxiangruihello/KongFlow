@@ -325,12 +325,15 @@ def post_app_preference(data):
 
 def post_restore(data):
     """Restore a 轻言 backup (qingyan-backup-v1). Validation is shared with the unified restore."""
-    before = core.backup_value()
-    s, libraries = profile_backup.prepare(data['backup'])
-    core.atomic_json(core.DATA / 'before-restore.json', before)
-    for lid, rows in libraries:
-        core.atomic_json(core.DATA / 'libraries' / (lid + '.json'), rows)
-    core.save(s)
+    profile_backup.prepare(data['backup'])
+    core.atomic_json(core.DATA / 'before-restore.json', core.backup_value())
+    return profile_backup.restore({'format': profile_backup.FORMAT, 'manager': data['backup'],
+        'quick': quick.read(core.RIME)[0], 'learning': {'included': False}})
+
+
+def complete_restore_job(data):
+    payload = complete_backup.prepare_confirm(data['id'])
+    return jobs.start_callable(lambda: learning.request('complete-restore', payload))
 
 
 POST_ROUTES = {
@@ -365,15 +368,15 @@ POST_ROUTES = {
     '/api/snapshot-restore': lambda d: local_snapshots.restore(d['name']),
     '/api/complete-before-preview': lambda d: complete_backup.preview(complete_backup.value(before=True)),
     '/api/complete-preview': lambda d: complete_backup.preview(d['backup']),
-    '/api/complete-export': lambda d: learning.request('complete-export'),
-    '/api/complete-restore': lambda d: complete_backup.confirm(d['id']),
+    '/api/complete-export': lambda d: jobs.start_callable(lambda: learning.request('complete-export')),
+    '/api/complete-restore': complete_restore_job,
     '/api/learning-preview': post_learning_preview,
-    '/api/learning-export': lambda d: learning.request('export'),
-    '/api/learning-restore': lambda d: learning.request('restore', d['backup']),
-    '/api/learning-rollback': lambda d: learning.request('rollback'),
+    '/api/learning-export': lambda d: jobs.start_callable(lambda: learning.request('export')),
+    '/api/learning-restore': lambda d: jobs.start_callable(lambda: learning.request('restore', d['backup'])),
+    '/api/learning-rollback': lambda d: jobs.start_callable(lambda: learning.request('rollback')),
     '/api/icloud-save': lambda d: personal_data.icloud_save(),
-    '/api/migration-backup': lambda d: learning.request('migration-export'),
-    '/api/migration-restore': lambda d: migration.restore(d['machine'], d['file']),
+    '/api/migration-backup': lambda d: jobs.start_callable(lambda: learning.request('migration-export')),
+    '/api/migration-restore': lambda d: jobs.start_callable(lambda: migration.restore(d['machine'], d['file'])),
     '/api/migration-auto': lambda d: migration.set_auto(d['auto']),
     '/api/migration-dismiss': lambda d: migration.dismiss(),
     '/api/icloud-restore': lambda d: personal_data.icloud_restore(d['name']),
@@ -453,7 +456,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(403, {'error': 'Host rejected'})
         u = urlparse(self.path)
         try:
-            profile_backup.recover()
+            if not jobs.status()['running']:
+                profile_backup.recover()
             if u.path in GET_ROUTES:
                 return self.send_result(GET_ROUTES[u.path](u.query))
             name = STATIC.get(u.path)
@@ -478,7 +482,8 @@ class Handler(BaseHTTPRequestHandler):
             data = json.loads(self.rfile.read(n))
             if jobs.status()['running']:
                 raise ValueError('正在处理配置或选择文件夹，请等待完成后再修改')
-            profile_backup.recover()
+            if not jobs.status()['running']:
+                profile_backup.recover()
             if path == '/api/quit':
                 self.send(200, {'ok': True})
                 threading.Thread(target=self.server.shutdown, daemon=True).start()

@@ -51,3 +51,22 @@ def start(kind, **options):
 
     threading.Thread(target=run, daemon=False).start()
     return status()
+
+
+def start_callable(operation):
+    with LOCK:
+        if JOB['running']:
+            raise ValueError('正在处理配置，请等待完成')
+        identifier = uuid.uuid4().hex
+        JOB.clear()
+        JOB.update(id=identifier, running=True, stage='migration', kind='migration')
+    def run():
+        try:
+            result = operation()
+            with LOCK:
+                JOB.update(running=False, stage='done', result=result)
+        except Exception as error:
+            with LOCK:
+                JOB.update(running=False, stage='failed', error=str(error))
+    threading.Thread(target=run, daemon=False).start()
+    return {'async_job': identifier}

@@ -47,6 +47,17 @@ async function api(path, data) {
   );
   const v = await r.json();
   if (!r.ok) throw Error(v.error || '操作失败');
+  if (v.async_job) {
+    for (;;) {
+      await new Promise(resolve => setTimeout(resolve, 500));
+      const job = await api('job');
+      if (job.id !== v.async_job) throw Error('任务状态已变化，请检查操作结果');
+      if (!job.running) {
+        if (job.error) throw Error(job.error);
+        return job.result;
+      }
+    }
+  }
   return v;
 }
 function task(fn) {

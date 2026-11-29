@@ -1,13 +1,14 @@
 -- Reorder only the first 200 candidates of the exact current input.
 local M = {}
 function M.func(input, env)
-  local code=env.engine.context.input
+  local code=env.engine.context.input:gsub("[ '%s]",'')
   local rules={};local count=0;local blocked={}
   local f=io.open(rime_api.get_user_data_dir()..'/kongime_quick.tsv','r')
   if f then
     for line in f:lines() do
       if line:sub(1,2)=="H\t" then break end
       local key,word,mode=line:match('^P\t([^\t]+)\t([^\t]+)\t([^\t]+)$')
+      if key then key=key:gsub("[ '%s]",'') end
       if mode=='block' or (mode=='block_code' and key==code) then blocked[word]=true
       elseif key==code then rules[word]=mode;count=count+1 end
     end
@@ -24,7 +25,7 @@ function M.func(input, env)
     if n<=200 then
       local mode=rules[cand.text]
       -- An explicit unpin skips the stable pin candidate; ordinary translation remains.
-      if not blocked[cand.text] and not(mode=='unpin' and cand.quality>=100000) then
+      if not blocked[cand.text] and not(mode=='unpin' and (cand.comment=='〔固定置顶〕' or cand.quality>=99900)) then
         local target=mode=='pin' and first or ((mode=='lower') and last or normal)
         table.insert(target,cand)
       end

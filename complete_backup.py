@@ -80,13 +80,16 @@ def preview(value):
     }
 
 
-def confirm(token):
+def prepare_confirm(token):
     item = PENDING.pop(token, None)
     if not item or time.monotonic() - item['time'] > 600:
         raise ValueError('预览已过期，请重新选择完整备份')
     if item['baseline'] != restore_review.fingerprint(profile_backup.snapshot()):
         raise ValueError('本机配置已变化，请重新预览')
-    return learning.request('complete-restore', {'backup': item['backup'], 'baseline': item['baseline']})
+    return {'backup': item['backup'], 'baseline': item['baseline']}
+
+def confirm(token):
+    return learning.request('complete-restore', prepare_confirm(token))
 
 
 def export_learning(tool, library, temp):

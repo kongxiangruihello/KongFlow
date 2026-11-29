@@ -12,6 +12,7 @@ import struct
 import tempfile
 import time
 import uuid
+import threading
 
 ROOT = Path(__file__).resolve().parent
 DATA = Path(os.environ.get('QINGYAN_DATA', str(ROOT / '用户数据')))
@@ -356,7 +357,24 @@ def normalize_shortcuts(value):
     return result
 
 
+SAVE_LOCK = threading.RLock()
+
+def recover_save():
+    with SAVE_LOCK:
+        journal = DATA / 'save-transaction.json'
+        if journal.exists():
+            pending = json.loads(journal.read_text())
+            atomic_json(DATA / 'changes.json', pending['history'])
+            atomic_json(DATA / 'state.json', pending['state'])
+            journal.unlink()
+
+def commit_state(s, history):
+    with SAVE_LOCK:
+        atomic_json(DATA / 'save-transaction.json', {'state': s, 'history': history})
+        recover_save()
+
 def state():
+    recover_save()
     path = DATA / 'state.json'
     if path.exists():
         value = json.loads(path.read_text())
@@ -389,6 +407,7 @@ def state():
 
 
 def change_history():
+    recover_save()
     p = DATA / 'changes.json'
     return json.loads(p.read_text()) if p.exists() else []
 
@@ -421,8 +440,7 @@ def save(s):
                 'revision': s['revision'],
             }
         )
-    atomic_json(DATA / 'changes.json', history[-20:])
-    atomic_json(DATA / 'state.json', s)
+    commit_state(s, history[-20:])
 
 
 def undo_change(event):
@@ -435,8 +453,7 @@ def undo_change(event):
     previous['applied'] = -1
     if history:
         history[-1]['revision'] = previous['revision']
-    atomic_json(DATA / 'changes.json', history)
-    atomic_json(DATA / 'state.json', previous)
+    commit_state(previous, history)
     return {'ok': True}
 
 
@@ -1291,7 +1308,7 @@ recognizer:
             pins[r['pinyin'].replace(' ', '').lower()] = r['word']
     with (target / 'qingyan.schema.yaml').open('a') as f:
         f.write(
-            'qingyan_pin:\n  dictionary: ""\n  user_dict: qingyan_pins\n  db_class: stabledb\n  enable_completion: false\n  enable_sentence: false\n  initial_quality: 100000\n'
+            'qingyan_pin:\n  dictionary: ""\n  user_dict: qingyan_pins\n  db_class: stabledb\n  enable_completion: false\n  enable_sentence: false\n  initial_quality: 100000\n  comment_format: ["xform/^.*$/〔固定置顶〕/"]\n'
         )
     (target / 'qingyan_pins.txt').write_text(
         '\n'.join('%s\t%s\t1' % (word, code) for code, word in pins.items()) + '\n'

@@ -1,0 +1,16 @@
+#!/bin/sh
+# Refresh only KongFlow in the logged-in user's session; never reboot or log out.
+set -eu
+[ "${3:-/}" = / ] || exit 0
+login_user=$(/usr/bin/stat -f%Su /dev/console)
+case "$login_user" in root|loginwindow|'') exit 0 ;; esac
+login_uid=$(/usr/bin/id -u "$login_user")
+executable='/Library/Input Methods/Squirrel.app/Contents/MacOS/Squirrel'
+run_user() {
+  /bin/launchctl asuser "$login_uid" /usr/bin/sudo -u "$login_user" "$executable" "$@"
+}
+# Graceful termination lets the old process release its input-method connection.
+# Failures leave installation successful; the settings version check detects stale runtime.
+run_user --quit || true
+run_user --register-input-source || true
+run_user --enable-input-source || true

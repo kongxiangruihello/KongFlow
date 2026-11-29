@@ -80,6 +80,7 @@ def change(action, code='', word='', root=None, event=None, replacement=None):
         replacement = normalize_preferences(replacement)
     elif action != 'undo':
         validate(action, code, word)
+        code = code.replace(' ', '').replace("'", '')
     with (root / 'kongime_quick.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         prefs, history = read(root)
@@ -96,7 +97,7 @@ def change(action, code='', word='', root=None, event=None, replacement=None):
                 prefs = [
                     x
                     for x in prefs
-                    if not (x['code'] == code and (x['word'] == word or (action == 'pin' and x['mode'] == 'pin')))
+                    if not (x['code'].replace(' ', '').replace("'", '') == code and (x['word'] == word or (action == 'pin' and x['mode'] == 'pin')))
                     and not (
                         x['word'] == word
                         and (
